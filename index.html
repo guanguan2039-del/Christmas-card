@@ -252,6 +252,43 @@
     .entry-input { margin-bottom: 22px; }
   }
 
+  /* === Sound toggle button === */
+  .sound-toggle {
+    position: fixed;
+    bottom: 18px;
+    right: 18px;
+    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    right: calc(18px + env(safe-area-inset-right, 0px));
+    width: 38px;
+    height: 38px;
+    background: rgba(230, 236, 245, 0.06);
+    border: 1px solid rgba(230, 236, 245, 0.18);
+    border-radius: 50%;
+    color: rgba(230, 236, 245, 0.75);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    z-index: 50;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 1.2s ease-out 0.6s, background 0.3s, border-color 0.3s, color 0.3s;
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+  .sound-toggle.revealed { opacity: 1; pointer-events: auto; }
+  .sound-toggle:hover, .sound-toggle:focus {
+    outline: none;
+    background: rgba(230, 236, 245, 0.12);
+    border-color: rgba(230, 236, 245, 0.4);
+    color: rgba(230, 236, 245, 0.95);
+  }
+  .sound-toggle svg { width: 17px; height: 17px; display: block; }
+  .sound-toggle .icon-off { display: none; }
+  .sound-toggle.muted .icon-on { display: none; }
+  .sound-toggle.muted .icon-off { display: block; }
+
   .fallback {
     display: none;
     position: fixed; inset: 0;
@@ -275,7 +312,7 @@
   <div class="top">
     <div class="kanji">雪 夜</div>
     <div class="title" id="greeting">Season's Greetings</div>
-    <div class="subtitle">With warmest wishes, Sherry</div>
+    <div class="subtitle">A little Christmas wish from Sherry</div>
   </div>
   <div class="bottom">drag to look · tap to let it snow</div>
 </div>
@@ -301,6 +338,23 @@
   </div>
 </div>
 
+<!-- Background music (file lives at assets/christmas-ambience.mp3) -->
+<audio id="bg-audio" src="assets/christmas-ambience.mp3" loop preload="auto"></audio>
+
+<!-- Sound toggle button — appears after entry, lets visitor pause or resume the music -->
+<button class="sound-toggle muted" id="sound-toggle" aria-label="Toggle background music" type="button">
+  <svg class="icon-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M11 5 L6 9 H2 v6 h4 l5 4 V5z"/>
+    <path d="M15.5 8.5 a5 5 0 0 1 0 7"/>
+    <path d="M19 5 a9 9 0 0 1 0 14"/>
+  </svg>
+  <svg class="icon-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M11 5 L6 9 H2 v6 h4 l5 4 V5z"/>
+    <line x1="22" y1="9" x2="16" y2="15"/>
+    <line x1="16" y1="9" x2="22" y2="15"/>
+  </svg>
+</button>
+
 <div class="fallback" id="fallback">
   <div class="fb-title">Season's Greetings</div>
   <div class="fb-sub">3D 画面没能启动。<br>可以试试再加载一次,或换 Safari / Chrome 打开。</div>
@@ -310,17 +364,58 @@
 
 <script>
 (function () {
-  var entry    = document.getElementById('entry');
-  var input    = document.getElementById('entry-input');
-  var button   = document.getElementById('entry-button');
-  var greeting = document.getElementById('greeting');
-  var canvas   = document.getElementById('canvas-container');
-  var overlay  = document.querySelector('.overlay');
-  var submitted = false;
+  var entry       = document.getElementById('entry');
+  var input       = document.getElementById('entry-input');
+  var button      = document.getElementById('entry-button');
+  var greeting    = document.getElementById('greeting');
+  var canvas      = document.getElementById('canvas-container');
+  var overlay     = document.querySelector('.overlay');
+  var audio       = document.getElementById('bg-audio');
+  var soundToggle = document.getElementById('sound-toggle');
+  var submitted   = false;
+
+  if (audio) {
+    audio.volume = 0.45;
+    audio.loop = true;
+  }
+
+  if (soundToggle) {
+    soundToggle.addEventListener('click', function () {
+      if (!audio) return;
+      if (audio.paused) {
+        var p = audio.play();
+        if (p !== undefined) {
+          p.then(function () {
+            soundToggle.classList.remove('muted');
+          }).catch(function () {
+            // Playback failed (file missing or blocked) — leave as muted so the user can try again
+          });
+        } else {
+          soundToggle.classList.remove('muted');
+        }
+      } else {
+        audio.pause();
+        soundToggle.classList.add('muted');
+      }
+    });
+  }
 
   function submitEntry() {
     if (submitted) return;
     submitted = true;
+
+    // Try to start audio FIRST, while the click user-gesture is still fresh
+    // (important for iOS Safari's autoplay policy)
+    if (audio) {
+      var p = audio.play();
+      if (p !== undefined) {
+        p.then(function () {
+          if (soundToggle) soundToggle.classList.remove('muted');
+        }).catch(function () {
+          // Autoplay blocked or file failed — visitor can tap the sound button to start it
+        });
+      }
+    }
 
     var raw = (input.value || '').replace(/\s+/g, ' ').trim();
     var name = raw.length > 0 ? raw : 'You';
@@ -335,6 +430,7 @@
     entry.classList.add('hidden');
     canvas.classList.add('revealed');
     overlay.classList.add('revealed');
+    if (soundToggle) soundToggle.classList.add('revealed');
   }
 
   button.addEventListener('click', submitEntry);

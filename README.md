@@ -6,7 +6,19 @@ A small interactive 3D snow globe greeting card for Christmas 2026.
 
 Visitors land on a quiet welcome screen that asks for their name, then the globe fades in with a personalised _Merry Christmas, [Name]_ greeting. Inside the glass dome there's a stylised Christmas tree strung with warm lights and baubles, a tiny wooden cabin with glowing windows and chimney smoke, a snowman in a burgundy scarf, a few wrapped presents, and soft falling snow on a midnight blue winter sky.
 
-Drag to look around. Tap to shake the snow.
+Drag to look around. Tap to shake the snow. Toggle the background music with the sound button in the bottom-right.
+
+## Project structure
+
+```
+christmas-card/
+├── index.html
+├── README.md
+└── assets/
+    └── christmas-ambience.mp3
+```
+
+The audio file at `assets/christmas-ambience.mp3` is required for background music. If the file is missing, the sound toggle button is still shown but tapping it does nothing.
 
 ## Tech
 
