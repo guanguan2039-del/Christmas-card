@@ -338,6 +338,49 @@
   .sound-toggle.muted .icon-on { display: none; }
   .sound-toggle.muted .icon-off { display: block; }
 
+  /* === Save card button (mirror of sound toggle, bottom-left) === */
+  .save-card {
+    position: fixed;
+    bottom: 18px;
+    left: 18px;
+    bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+    left: calc(18px + env(safe-area-inset-left, 0px));
+    width: 38px;
+    height: 38px;
+    background: rgba(230, 236, 245, 0.06);
+    border: 1px solid rgba(230, 236, 245, 0.18);
+    border-radius: 50%;
+    color: rgba(230, 236, 245, 0.75);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    z-index: 50;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 1.2s ease-out 0.8s, background 0.3s, border-color 0.3s, color 0.3s;
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+  .save-card.revealed { opacity: 1; pointer-events: auto; }
+  .save-card:hover, .save-card:focus {
+    outline: none;
+    background: rgba(230, 236, 245, 0.12);
+    border-color: rgba(230, 236, 245, 0.4);
+    color: rgba(230, 236, 245, 0.95);
+  }
+  .save-card.saving {
+    opacity: 0.55;
+    cursor: wait;
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+  .save-card svg { width: 17px; height: 17px; display: block; }
+  @keyframes pulse {
+    0%, 100% { opacity: 0.55; }
+    50% { opacity: 0.9; }
+  }
+
   .fallback {
     display: none;
     position: fixed; inset: 0;
@@ -408,6 +451,15 @@
     <path d="M11 5 L6 9 H2 v6 h4 l5 4 V5z"/>
     <line x1="22" y1="9" x2="16" y2="15"/>
     <line x1="16" y1="9" x2="22" y2="15"/>
+  </svg>
+</button>
+
+<!-- Save card button — creates a shareable image of the personalised card -->
+<button class="save-card" id="save-card" aria-label="Save card as image" type="button">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+    <polyline points="7 10 12 15 17 10"/>
+    <line x1="12" y1="15" x2="12" y2="3"/>
   </svg>
 </button>
 
@@ -567,6 +619,8 @@
     canvas.classList.add('revealed');
     overlay.classList.add('revealed');
     if (soundToggle) soundToggle.classList.add('revealed');
+    var saveBtn = document.getElementById('save-card');
+    if (saveBtn) saveBtn.classList.add('revealed');
   }
 
   openBtn.addEventListener('click', submitEntry);
@@ -576,6 +630,178 @@
       submitEntry();
     }
   });
+
+  // === Save card feature =====================================
+  var saveButton = document.getElementById('save-card');
+  var isSaving = false;
+
+  if (saveButton) {
+    saveButton.addEventListener('click', function () {
+      if (!submitted) return;
+      saveCard();
+    });
+  }
+
+  function saveCard() {
+    if (isSaving) return;
+    if (!window.captureSnowGlobe) return;
+    isSaving = true;
+    if (saveButton) saveButton.classList.add('saving');
+
+    var fontLoaders = [];
+    if (document.fonts && document.fonts.load) {
+      try {
+        fontLoaders.push(document.fonts.load('300 56px "Cormorant Garamond"'));
+        fontLoaders.push(document.fonts.load('italic 400 22px "Cormorant Garamond"'));
+        fontLoaders.push(document.fonts.load('200 22px "Noto Serif JP"'));
+        fontLoaders.push(document.fonts.load('400 56px "Noto Serif SC"'));
+        fontLoaders.push(document.fonts.load('400 22px "Noto Serif SC"'));
+      } catch (_) {}
+    }
+
+    Promise.all(fontLoaders).catch(function () {}).then(function () {
+      try {
+        var globeCanvas = window.captureSnowGlobe();
+        if (!globeCanvas) { finishSave(); return; }
+
+        var s = STRINGS[currentLang];
+        var raw = (input.value || '').replace(/\s+/g, ' ').trim();
+        var name = raw.length > 0 ? raw : s.defaultName;
+        var greetingText = s.greeting + name;
+
+        var W = 1080;
+        var H = 1350;
+        var card = document.createElement('canvas');
+        card.width = W;
+        card.height = H;
+        var ctx = card.getContext('2d');
+
+        var grad = ctx.createRadialGradient(W/2, 0, 0, W/2, H/2, H * 0.95);
+        grad.addColorStop(0, '#15253f');
+        grad.addColorStop(0.85, '#060d1c');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, W, H);
+
+        ctx.textBaseline = 'middle';
+        ctx.textAlign = 'center';
+
+        ctx.fillStyle = 'rgba(230, 236, 245, 0.55)';
+        ctx.font = '200 22px "Noto Serif JP", "Noto Serif SC", serif';
+        drawSpacedText(ctx, '雪 夜', W/2, 120, 8);
+
+        ctx.fillStyle = 'rgba(230, 236, 245, 0.95)';
+        var titleSize = 56;
+        var maxWidth = W - 140;
+        ctx.font = '300 ' + titleSize + 'px "Cormorant Garamond", "Noto Serif SC", serif';
+        while (ctx.measureText(greetingText).width > maxWidth && titleSize > 28) {
+          titleSize -= 2;
+          ctx.font = '300 ' + titleSize + 'px "Cormorant Garamond", "Noto Serif SC", serif';
+        }
+        ctx.fillText(greetingText, W/2, 220);
+
+        var gW = globeCanvas.width;
+        var gH = globeCanvas.height;
+        var srcSize = Math.min(gW, gH);
+        var sx = (gW - srcSize) / 2;
+        var sy = (gH - srcSize) / 2;
+        var globeSize = 760;
+        var globeX = (W - globeSize) / 2;
+        var globeY = 300;
+        ctx.drawImage(globeCanvas, sx, sy, srcSize, srcSize, globeX, globeY, globeSize, globeSize);
+
+        ctx.fillStyle = 'rgba(230, 236, 245, 0.62)';
+        var sigFontPrefix = (currentLang === 'zh') ? '' : 'italic ';
+        ctx.font = sigFontPrefix + '400 22px "Cormorant Garamond", "Noto Serif SC", serif';
+        ctx.fillText(s.signature, W/2, H - 180);
+
+        ctx.fillStyle = 'rgba(230, 236, 245, 0.35)';
+        ctx.font = '400 15px "Cormorant Garamond", serif';
+        drawSpacedText(ctx, 'christmas.sherryguan.com', W/2, H - 90, 2);
+
+        card.toBlob(function (blob) {
+          if (!blob) { finishSave(); return; }
+          saveImageBlob(blob, 'christmas-card.png');
+          finishSave();
+        }, 'image/png', 0.92);
+      } catch (err) {
+        console.error('Save card failed:', err);
+        finishSave();
+      }
+    });
+  }
+
+  function drawSpacedText(ctx, text, x, y, spacing) {
+    var savedAlign = ctx.textAlign;
+    ctx.textAlign = 'left';
+    var chars = text.split('');
+    var widths = [];
+    var total = 0;
+    for (var i = 0; i < chars.length; i++) {
+      var w = ctx.measureText(chars[i]).width;
+      widths.push(w);
+      total += w;
+    }
+    total += spacing * (chars.length - 1);
+    var cx = x - total / 2;
+    for (var i = 0; i < chars.length; i++) {
+      ctx.fillText(chars[i], cx, y);
+      cx += widths[i] + spacing;
+    }
+    ctx.textAlign = savedAlign;
+  }
+
+  function saveImageBlob(blob, filename) {
+    if (window.claude && typeof window.claude.use === 'function') {
+      window.claude.use('downloads').then(function (downloads) {
+        if (downloads && typeof downloads.save === 'function') {
+          downloads.save({ filename: filename, data: blob }).catch(function () {
+            tryShareOrDownload(blob, filename);
+          });
+        } else {
+          tryShareOrDownload(blob, filename);
+        }
+      }, function () {
+        tryShareOrDownload(blob, filename);
+      });
+      return;
+    }
+    tryShareOrDownload(blob, filename);
+  }
+
+  function tryShareOrDownload(blob, filename) {
+    if (navigator.canShare && typeof File !== 'undefined') {
+      try {
+        var file = new File([blob], filename, { type: 'image/png' });
+        if (navigator.canShare({ files: [file] })) {
+          navigator.share({ files: [file] }).catch(function (err) {
+            if (err && err.name !== 'AbortError') downloadBlob(blob, filename);
+          });
+          return;
+        }
+      } catch (_) {}
+    }
+    downloadBlob(blob, filename);
+  }
+
+  function downloadBlob(blob, filename) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.rel = 'noopener';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () {
+      if (a.parentNode) a.parentNode.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 1500);
+  }
+
+  function finishSave() {
+    isSaving = false;
+    if (saveButton) saveButton.classList.remove('saving');
+  }
 
   try {
     if (window.matchMedia && !window.matchMedia('(pointer: coarse)').matches) {
@@ -634,9 +860,9 @@ catch (e) { console.error(e); showFallback(e); }
 
 function createRenderer() {
   const attempts = [
-    { antialias: true, alpha: true, powerPreference: 'default' },
-    { antialias: false, alpha: true },
-    { alpha: false }
+    { antialias: true, alpha: true, preserveDrawingBuffer: true, powerPreference: 'default' },
+    { antialias: false, alpha: true, preserveDrawingBuffer: true },
+    { alpha: false, preserveDrawingBuffer: true }
   ];
   let lastErr;
   for (const opts of attempts) {
@@ -871,6 +1097,60 @@ function init() {
   window.addEventListener('resize', onResize);
   window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
   if (window.visualViewport) { window.visualViewport.addEventListener('resize', onResize); }
+
+  // Expose a capture function for the save-card feature.
+  // Renders the scene from a fixed front-facing angle into an off-screen render
+  // target, then restores the live camera state so the user's view doesn't flicker.
+  window.captureSnowGlobe = function () {
+    var CAPTURE_SIZE = 1080;
+
+    var savedPos = camera.position.clone();
+    var savedTarget = controls.target.clone();
+    var savedFov = camera.fov;
+    var savedAspect = camera.aspect;
+    var savedAutoRotate = controls.autoRotate;
+
+    camera.position.set(0, 0.2, 5);
+    controls.target.set(0, -0.35, 0);
+    camera.aspect = 1;
+    camera.fov = 45;
+    camera.updateProjectionMatrix();
+    controls.autoRotate = false;
+    controls.update();
+
+    var target = new THREE.WebGLRenderTarget(CAPTURE_SIZE, CAPTURE_SIZE);
+    renderer.setRenderTarget(target);
+    renderer.render(scene, camera);
+
+    var pixels = new Uint8Array(CAPTURE_SIZE * CAPTURE_SIZE * 4);
+    renderer.readRenderTargetPixels(target, 0, 0, CAPTURE_SIZE, CAPTURE_SIZE, pixels);
+
+    renderer.setRenderTarget(null);
+    target.dispose();
+
+    camera.position.copy(savedPos);
+    controls.target.copy(savedTarget);
+    camera.aspect = savedAspect;
+    camera.fov = savedFov;
+    camera.updateProjectionMatrix();
+    controls.autoRotate = savedAutoRotate;
+    controls.update();
+    renderer.render(scene, camera);
+
+    var snap = document.createElement('canvas');
+    snap.width = CAPTURE_SIZE;
+    snap.height = CAPTURE_SIZE;
+    var sctx = snap.getContext('2d');
+    var imgData = sctx.createImageData(CAPTURE_SIZE, CAPTURE_SIZE);
+    var rowBytes = CAPTURE_SIZE * 4;
+    for (var y = 0; y < CAPTURE_SIZE; y++) {
+      var srcStart = (CAPTURE_SIZE - 1 - y) * rowBytes;
+      imgData.data.set(pixels.subarray(srcStart, srcStart + rowBytes), y * rowBytes);
+    }
+    sctx.putImageData(imgData, 0, 0);
+
+    return snap;
+  };
 }
 
 function createTree() {
