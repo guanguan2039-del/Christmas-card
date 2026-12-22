@@ -7,7 +7,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;500&family=Noto+Serif+JP:wght@200;300;400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;500&family=Noto+Serif+JP:wght@200;300;400&family=Noto+Serif+SC:wght@300;400;500&display=swap" rel="stylesheet">
 <style>
   :root {
     --ink: #e6ecf5;
@@ -252,6 +252,55 @@
     .entry-input { margin-bottom: 22px; }
   }
 
+  /* === Chinese font fallback & language-specific adjustments === */
+  .entry-eyebrow, .entry-prompt, .entry-input, .entry-button,
+  .title, .subtitle, .bottom {
+    font-family: 'Cormorant Garamond', 'Noto Serif SC', serif;
+  }
+  body.lang-zh .entry-eyebrow {
+    letter-spacing: 0.25em;
+    padding-left: 0.25em;
+  }
+  body.lang-zh .entry-prompt,
+  body.lang-zh .subtitle {
+    font-style: normal;
+  }
+
+  /* === Language switcher (top-right, visible always) === */
+  .lang-switch {
+    position: fixed;
+    top: calc(22px + env(safe-area-inset-top, 0px));
+    right: calc(22px + env(safe-area-inset-right, 0px));
+    z-index: 110;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-family: 'Cormorant Garamond', serif;
+    font-size: 13px;
+    letter-spacing: 0.08em;
+    color: rgba(230, 236, 245, 0.45);
+    animation: entryIn 1.4s ease-out 0.2s both;
+  }
+  .lang-switch button {
+    background: transparent;
+    border: none;
+    color: inherit;
+    cursor: pointer;
+    padding: 4px 6px;
+    font-family: inherit;
+    font-size: inherit;
+    letter-spacing: inherit;
+    transition: color 0.3s;
+    border-radius: 2px;
+  }
+  .lang-switch button:hover,
+  .lang-switch button:focus {
+    outline: none;
+    color: rgba(230, 236, 245, 0.85);
+  }
+  .lang-switch button.active { color: rgba(230, 236, 245, 0.95); }
+  .lang-switch .divider { opacity: 0.4; }
+
   /* === Sound toggle button === */
   .sound-toggle {
     position: fixed;
@@ -308,19 +357,26 @@
 </head>
 <body>
 <div id="canvas-container"></div>
+<!-- Language switcher -->
+<div class="lang-switch" id="lang-switch">
+  <button type="button" data-lang="en" class="active">EN</button>
+  <span class="divider">/</span>
+  <button type="button" data-lang="zh">中</button>
+</div>
+
 <div class="overlay">
   <div class="top">
     <div class="kanji">雪 夜</div>
     <div class="title" id="greeting">Season's Greetings</div>
-    <div class="subtitle">A little Christmas wish from Sherry</div>
+    <div class="subtitle" id="signature">A little Christmas wish from Sherry</div>
   </div>
-  <div class="bottom">drag to look · tap to let it snow</div>
+  <div class="bottom" id="hint">drag to look · tap to let it snow</div>
 </div>
 
 <div class="entry" id="entry">
   <div class="entry-inner">
-    <div class="entry-eyebrow">A Little Christmas Wish</div>
-    <div class="entry-prompt">What should we call you?</div>
+    <div class="entry-eyebrow" id="entry-eyebrow">A Little Christmas Wish</div>
+    <div class="entry-prompt" id="entry-prompt">What should we call you?</div>
     <input
       class="entry-input"
       id="entry-input"
@@ -364,15 +420,100 @@
 
 <script>
 (function () {
-  var entry       = document.getElementById('entry');
-  var input       = document.getElementById('entry-input');
-  var button      = document.getElementById('entry-button');
-  var greeting    = document.getElementById('greeting');
-  var canvas      = document.getElementById('canvas-container');
-  var overlay     = document.querySelector('.overlay');
-  var audio       = document.getElementById('bg-audio');
-  var soundToggle = document.getElementById('sound-toggle');
-  var submitted   = false;
+  var entry        = document.getElementById('entry');
+  var input        = document.getElementById('entry-input');
+  var openBtn      = document.getElementById('entry-button');
+  var greeting     = document.getElementById('greeting');
+  var signature    = document.getElementById('signature');
+  var hint         = document.getElementById('hint');
+  var entryEyebrow = document.getElementById('entry-eyebrow');
+  var entryPrompt  = document.getElementById('entry-prompt');
+  var canvas       = document.getElementById('canvas-container');
+  var overlay      = document.querySelector('.overlay');
+  var audio        = document.getElementById('bg-audio');
+  var soundToggle  = document.getElementById('sound-toggle');
+  var langSwitch   = document.getElementById('lang-switch');
+  var submitted    = false;
+
+  var STRINGS = {
+    en: {
+      eyebrow: 'A Little Christmas Wish',
+      prompt: 'What should we call you?',
+      placeholder: 'your name',
+      button: 'Open My Card',
+      greeting: 'Merry Christmas, ',
+      defaultName: 'You',
+      signature: 'A little Christmas wish from Sherry',
+      hint: 'drag to look · tap to let it snow'
+    },
+    zh: {
+      eyebrow: '一份小小的圣诞心意',
+      prompt: '怎么称呼你?',
+      placeholder: '你的名字',
+      button: '打开我的贺卡',
+      greeting: '圣诞快乐,',
+      defaultName: '你',
+      signature: '来自 Sherry 的小小心意',
+      hint: '拖动查看 · 轻点让雪花飞舞'
+    }
+  };
+
+  var currentLang = 'en';
+  try {
+    var saved = localStorage.getItem('cardLang');
+    if (saved === 'en' || saved === 'zh') {
+      currentLang = saved;
+    } else if (navigator.language && navigator.language.toLowerCase().indexOf('zh') === 0) {
+      currentLang = 'zh';
+    }
+  } catch (_) {}
+
+  function applyLang(code) {
+    if (!STRINGS[code]) code = 'en';
+    currentLang = code;
+    var s = STRINGS[code];
+
+    if (entryEyebrow) entryEyebrow.textContent = s.eyebrow;
+    if (entryPrompt)  entryPrompt.textContent  = s.prompt;
+    if (input)        input.placeholder        = s.placeholder;
+    if (openBtn)      openBtn.textContent      = s.button;
+    if (signature)    signature.textContent    = s.signature;
+    if (hint)         hint.textContent         = s.hint;
+
+    if (submitted && greeting) {
+      var raw = (input.value || '').replace(/\s+/g, ' ').trim();
+      var name = raw.length > 0 ? raw : s.defaultName;
+      greeting.textContent = s.greeting + name;
+    }
+
+    if (langSwitch) {
+      var buttons = langSwitch.querySelectorAll('button');
+      for (var i = 0; i < buttons.length; i++) {
+        if (buttons[i].getAttribute('data-lang') === code) {
+          buttons[i].classList.add('active');
+        } else {
+          buttons[i].classList.remove('active');
+        }
+      }
+    }
+
+    document.documentElement.lang = (code === 'zh') ? 'zh-CN' : 'en';
+    document.body.classList.toggle('lang-zh', code === 'zh');
+    document.body.classList.toggle('lang-en', code === 'en');
+
+    try { localStorage.setItem('cardLang', code); } catch (_) {}
+  }
+
+  applyLang(currentLang);
+
+  if (langSwitch) {
+    var langButtons = langSwitch.querySelectorAll('button');
+    for (var i = 0; i < langButtons.length; i++) {
+      langButtons[i].addEventListener('click', function (e) {
+        applyLang(e.currentTarget.getAttribute('data-lang'));
+      });
+    }
+  }
 
   if (audio) {
     audio.volume = 0.45;
@@ -387,9 +528,7 @@
         if (p !== undefined) {
           p.then(function () {
             soundToggle.classList.remove('muted');
-          }).catch(function () {
-            // Playback failed (file missing or blocked) — leave as muted so the user can try again
-          });
+          }).catch(function () {});
         } else {
           soundToggle.classList.remove('muted');
         }
@@ -404,23 +543,20 @@
     if (submitted) return;
     submitted = true;
 
-    // Try to start audio FIRST, while the click user-gesture is still fresh
-    // (important for iOS Safari's autoplay policy)
     if (audio) {
       var p = audio.play();
       if (p !== undefined) {
         p.then(function () {
           if (soundToggle) soundToggle.classList.remove('muted');
-        }).catch(function () {
-          // Autoplay blocked or file failed — visitor can tap the sound button to start it
-        });
+        }).catch(function () {});
       }
     }
 
+    var s = STRINGS[currentLang];
     var raw = (input.value || '').replace(/\s+/g, ' ').trim();
-    var name = raw.length > 0 ? raw : 'You';
+    var name = raw.length > 0 ? raw : s.defaultName;
 
-    greeting.textContent = 'Merry Christmas, ' + name;
+    greeting.textContent = s.greeting + name;
 
     input.blur();
     if (document.activeElement && document.activeElement.blur) {
@@ -433,7 +569,7 @@
     if (soundToggle) soundToggle.classList.add('revealed');
   }
 
-  button.addEventListener('click', submitEntry);
+  openBtn.addEventListener('click', submitEntry);
   input.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' || e.keyCode === 13) {
       e.preventDefault();
